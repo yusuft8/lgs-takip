@@ -1,0 +1,3 @@
+# Karneler ve yedekler çocuğun kişisel verisidir, depoya girmez.
+*.pdf
+lgs-takip-yedek-*.json
