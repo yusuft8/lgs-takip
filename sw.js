@@ -6,19 +6,22 @@ const DOSYALAR = [
   "pdfjs/pdf.min.js", "pdfjs/pdf.worker.min.js", "simge/180.png", "simge/192.png",
 ];
 
-self.addEventListener("install", e => e.waitUntil(caches.open(DEPO).then(d => d.addAll(DOSYALAR)).then(() => self.skipWaiting())));
+// Dosyalar birlikte yenilenir: biri bile inmezse eski sürüm olduğu gibi kalır, sürümler karışmaz.
+async function yenile() {
+  const yeniler = await Promise.all(DOSYALAR.map(async d => {
+    const y = await fetch(d, { cache: "no-cache" });
+    if (!y.ok) throw new Error(`${d}: ${y.status}`);
+    return new Response(await y.blob(), { headers: { "Content-Type": y.headers.get("Content-Type") } });
+  }));
+  const depo = await caches.open(DEPO);
+  await Promise.all(DOSYALAR.map((d, i) => depo.put(d, yeniler[i])));
+}
+
+self.addEventListener("install", e => e.waitUntil(yenile().then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || !e.request.url.startsWith(self.registration.scope)) return;
-  e.respondWith(caches.open(DEPO).then(async depo => {
-    const eski = await depo.match(e.request);
-    const yeni = fetch(e.request.url, { cache: "no-cache" }).then(async y => {
-      if (y.ok) await depo.put(e.request, y.clone());
-      return y;
-    });
-    if (!eski) return yeni;
-    e.waitUntil(yeni.catch(() => {})); // internet yoksa eldeki kopya yeter
-    return eski;
-  }));
+  e.respondWith(caches.open(DEPO).then(d => d.match(e.request)).then(eski => eski ?? fetch(e.request)));
+  if (e.request.mode === "navigate") e.waitUntil(yenile().catch(() => {})); // internet yoksa eldeki kopya yeter
 });
